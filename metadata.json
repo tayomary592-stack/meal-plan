@@ -1,0 +1,6 @@
+{
+  "name": "MealMate",
+  "description": "Free multi-user meal planner, weekly schedule, food diary, water tracker, and meal reminder app.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

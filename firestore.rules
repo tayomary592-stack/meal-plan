@@ -1,0 +1,366 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Helpers ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateKey(dateStr) {
+      return dateStr is string && dateStr.size() == 10 && dateStr.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidTimeStr(timeStr) {
+      return timeStr is string && timeStr.size() == 5 && timeStr.matches('^([01]\\d|2[0-3]):[0-5]\\d$');
+    }
+
+    function isValidHexColor(color) {
+      return color is string && color.size() == 7 && color.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'dailyWaterGoalMl',
+          'waterGlassSizeMl',
+          'remindersEnabled',
+          'browserNotificationsEnabled',
+          'soundEnabled',
+          'defaultReminderLeadMinutes',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'email',
+          'photoURL',
+          'dietaryPreferences',
+          'dailyWaterGoalMl',
+          'waterGlassSizeMl',
+          'remindersEnabled',
+          'browserNotificationsEnabled',
+          'soundEnabled',
+          'defaultReminderLeadMinutes',
+          'breakfastDefaultTime',
+          'lunchDefaultTime',
+          'dinnerDefaultTime',
+          'snackDefaultTime',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+        (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500)) &&
+        (!('dietaryPreferences' in data) || (data.dietaryPreferences is string && data.dietaryPreferences.size() <= 300)) &&
+        data.dailyWaterGoalMl is number && data.dailyWaterGoalMl >= 500 && data.dailyWaterGoalMl <= 10000 &&
+        data.waterGlassSizeMl is number && data.waterGlassSizeMl >= 50 && data.waterGlassSizeMl <= 1000 &&
+        data.remindersEnabled is bool &&
+        data.browserNotificationsEnabled is bool &&
+        data.soundEnabled is bool &&
+        data.defaultReminderLeadMinutes is number && data.defaultReminderLeadMinutes >= 0 && data.defaultReminderLeadMinutes <= 180 &&
+        (!('breakfastDefaultTime' in data) || isValidTimeStr(data.breakfastDefaultTime)) &&
+        (!('lunchDefaultTime' in data) || isValidTimeStr(data.lunchDefaultTime)) &&
+        (!('dinnerDefaultTime' in data) || isValidTimeStr(data.dinnerDefaultTime)) &&
+        (!('snackDefaultTime' in data) || isValidTimeStr(data.snackDefaultTime)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMealCategory(data, userId, categoryId) {
+      return data.keys().hasAll([
+          'id',
+          'userId',
+          'name',
+          'color',
+          'isDefault',
+          'sortOrder',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'userId',
+          'name',
+          'color',
+          'isDefault',
+          'sortOrder',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.id == categoryId &&
+        isValidId(data.id) &&
+        data.userId == userId &&
+        isValidId(data.userId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 40 &&
+        isValidHexColor(data.color) &&
+        data.isDefault is bool &&
+        data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMeal(data, userId, mealId) {
+      return data.keys().hasAll([
+          'id',
+          'userId',
+          'name',
+          'categoryId',
+          'categoryName',
+          'date',
+          'time',
+          'status',
+          'reminderEnabled',
+          'reminderTime',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'userId',
+          'name',
+          'description',
+          'categoryId',
+          'categoryName',
+          'date',
+          'time',
+          'status',
+          'reminderEnabled',
+          'reminderTime',
+          'reminderTriggeredDate',
+          'diaryNote',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.id == mealId &&
+        isValidId(data.id) &&
+        data.userId == userId &&
+        isValidId(data.userId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
+        isValidId(data.categoryId) &&
+        data.categoryName is string && data.categoryName.size() >= 1 && data.categoryName.size() <= 40 &&
+        isValidDateKey(data.date) &&
+        isValidTimeStr(data.time) &&
+        data.status is string && data.status.size() <= 16 && data.status in ['planned', 'completed', 'skipped'] &&
+        data.reminderEnabled is bool &&
+        isValidTimeStr(data.reminderTime) &&
+        (!('reminderTriggeredDate' in data) || (data.reminderTriggeredDate is string && data.reminderTriggeredDate.size() <= 32)) &&
+        (!('diaryNote' in data) || (data.diaryNote is string && data.diaryNote.size() <= 400)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWaterLog(data, userId, dateKey) {
+      return data.keys().hasAll([
+          'date',
+          'userId',
+          'intakeMl',
+          'goalMl',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'date',
+          'userId',
+          'intakeMl',
+          'goalMl',
+          'recentAmounts',
+          'updatedAt'
+        ]) &&
+        data.date == dateKey &&
+        isValidDateKey(data.date) &&
+        data.userId == userId &&
+        isValidId(data.userId) &&
+        data.intakeMl is number && data.intakeMl >= 0 && data.intakeMl <= 20000 &&
+        data.goalMl is number && data.goalMl >= 500 && data.goalMl <= 10000 &&
+        (!('recentAmounts' in data) || (
+          data.recentAmounts is list &&
+          data.recentAmounts.size() <= 30 &&
+          (data.recentAmounts.size() == 0 || (
+            data.recentAmounts[0] is number &&
+            data.recentAmounts[0] > 0 &&
+            data.recentAmounts[0] <= 5000
+          ))
+        )) &&
+        data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isVerifiedOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'email',
+          'photoURL',
+          'dietaryPreferences',
+          'dailyWaterGoalMl',
+          'waterGlassSizeMl',
+          'remindersEnabled',
+          'browserNotificationsEnabled',
+          'soundEnabled',
+          'defaultReminderLeadMinutes',
+          'breakfastDefaultTime',
+          'lunchDefaultTime',
+          'dinnerDefaultTime',
+          'snackDefaultTime',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+
+      match /categories/{categoryId} {
+        allow get: if isOwner(userId) && isValidId(categoryId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(categoryId) &&
+          isValidMealCategory(incoming(), userId, categoryId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId) &&
+          isValidId(categoryId) &&
+          isValidMealCategory(incoming(), userId, categoryId) &&
+          incoming().id == existing().id &&
+          incoming().userId == existing().userId &&
+          incoming().isDefault == existing().isDefault &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name',
+            'color',
+            'sortOrder',
+            'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(userId) &&
+          isValidId(categoryId) &&
+          existing().userId == request.auth.uid &&
+          existing().isDefault == false;
+      }
+
+      match /meals/{mealId} {
+        allow get: if isOwner(userId) && isValidId(mealId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(mealId) &&
+          isValidMeal(incoming(), userId, mealId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          exists(/databases/$(database)/documents/users/$(userId)/categories/$(incoming().categoryId));
+        allow update: if isVerifiedOwner(userId) &&
+          isValidId(mealId) &&
+          isValidMeal(incoming(), userId, mealId) &&
+          incoming().id == existing().id &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            // Action: Update meal details or reschedule
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'name',
+                'description',
+                'categoryId',
+                'categoryName',
+                'date',
+                'time',
+                'status',
+                'reminderEnabled',
+                'reminderTime',
+                'reminderTriggeredDate',
+                'diaryNote',
+                'updatedAt'
+              ]) &&
+              (
+                incoming().categoryId == existing().categoryId ||
+                exists(/databases/$(database)/documents/users/$(userId)/categories/$(incoming().categoryId))
+              )
+            ) ||
+            // Action: Log eaten or skipped status
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'diaryNote',
+              'updatedAt'
+            ]) ||
+            // Action: Mark reminder triggered or snoozed
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'reminderTriggeredDate',
+              'reminderTime',
+              'updatedAt'
+            ])
+          );
+        allow delete: if isVerifiedOwner(userId) &&
+          isValidId(mealId) &&
+          existing().userId == request.auth.uid;
+      }
+
+      match /waterLogs/{dateKey} {
+        allow get: if isOwner(userId) && isValidDateKey(dateKey);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId) &&
+          isValidDateKey(dateKey) &&
+          isValidWaterLog(incoming(), userId, dateKey) &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if isVerifiedOwner(userId) &&
+          isValidDateKey(dateKey) &&
+          isValidWaterLog(incoming(), userId, dateKey) &&
+          incoming().date == existing().date &&
+          incoming().userId == existing().userId &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'intakeMl',
+            'goalMl',
+            'recentAmounts',
+            'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(userId) &&
+          isValidDateKey(dateKey) &&
+          existing().userId == request.auth.uid;
+      }
+    }
+  }
+}
